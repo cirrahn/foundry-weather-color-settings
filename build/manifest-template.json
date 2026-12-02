@@ -1,0 +1,46 @@
+{
+	"title": "Weather Color Settings",
+	"description": "Add weather color customization options to your scenes!",
+	"authors": [
+		{
+			"name": "cirrahn",
+			"url": "https://www.patreon.com/cirrahn",
+			"discord": "cirrahn",
+			"flags": {
+				"patreon": "cirrahn",
+				"github": "cirrahn"
+			}
+		}
+	],
+	"keywords": [
+		"visuals"
+	],
+	"languages": [
+		{
+			"lang": "en",
+			"name": "English",
+			"path": "lang/en.json"
+		}
+	],
+	"readme": "README.md",
+	"license": "MIT",
+	"compatibility": {
+		"minimum": "13",
+		"verified": "13.347"
+	},
+	"esmodules": [
+		"module.js"
+	],
+	"styles": [
+		"css/main.css"
+	],
+	"relationships": {
+		"requires": [
+			{
+				"id": "lib-wrapper",
+				"type": "module"
+			}
+		]
+	},
+	"repository": "https://github.com/cirrahn/foundry-weather-color-settings"
+}

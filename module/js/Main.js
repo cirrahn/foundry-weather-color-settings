@@ -1,5 +1,3 @@
-import "../scss/main.scss";
-
 class Consts {
 	static MODULE_ID = "weather-color-settings";
 }

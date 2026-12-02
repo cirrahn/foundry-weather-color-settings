@@ -1,3 +1,17 @@
 *.js              text eol=lf
+*.mjs             text eol=lf
 *.json            text eol=lf
 *.md              text eol=lf
+*.css             text eol=lf
+*.yaml            text eol=lf
+*.yml             text eol=lf
+
+# Ensure LDB files are handled as binary
+module/packs/**   binary
+
+# LFS
+*.pdf filter=lfs diff=lfs merge=lfs -text
+*.webm filter=lfs diff=lfs merge=lfs -text
+
+# Preserve existing non-LFS preview
+docs/spin_transition.webm !filter !diff !merge -text

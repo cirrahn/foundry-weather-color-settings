@@ -3,33 +3,42 @@ name: Create Release
 on:
    push:
       tags:
-         - 'v**'
-
+         - 'v[0-9]+.[0-9]+.[0-9]+'
    workflow_dispatch:
 
+permissions:
+   contents: write
+
 concurrency:
+   group: release
    cancel-in-progress: true
-   group: "release"
 
 jobs:
    build-and-deploy:
       runs-on: ubuntu-latest
       steps:
-         -  uses: actions/checkout@master
-
-         -  name: Build
-            run: |
-               npm i
-               npm run release
-
-         -  name: Zip
-            run: |
-               pushd dist/weather-color-settings
-               zip -r ../weather-color-settings.zip .
-               popd
-
-         -  name: Upload
-            run: |
-               gh release create "${{ github.ref_name }}" --title "${{ github.ref_name }}" --notes "${{ github.ref_name }}" dist/weather-color-settings.zip dist/weather-color-settings/module.json
-            env:
-               GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+         - uses: actions/checkout@main
+         - uses: actions/setup-node@main
+           with:
+              node-version: 'lts/*'
+              check-latest: true
+              cache: npm
+         - run: npm ci
+         - run: npm test
+         - name: Get Release Metadata
+           run: |
+              test "$GITHUB_REF_TYPE" = tag
+              test "$GITHUB_REF_NAME" = "v$(node -p 'require("./package.json").version')"
+              echo "MODULE_ID=$(node -p 'require("./package.json").name')" >> "$GITHUB_ENV"
+              node script/get-changelog.js --tag "$GITHUB_REF_NAME" > NOTES_FILE.md
+         - run: npm run build:prod
+         - name: Zip
+           run: |
+              pushd "dist/$MODULE_ID"
+              zip -r "../$MODULE_ID.zip" .
+              popd
+         - name: Create Release
+           run: |
+              gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" --generate-notes --notes-file NOTES_FILE.md "dist/$MODULE_ID.zip" "dist/$MODULE_ID/module.json"
+           env:
+              GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

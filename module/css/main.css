@@ -1,0 +1,9 @@
+.weathercl__row-flag {
+	padding: 2px 0;
+}
+
+.weathercl__lbl-flag {
+	text-wrap: nowrap;
+	text-align: right;
+	min-width: 70px;
+}

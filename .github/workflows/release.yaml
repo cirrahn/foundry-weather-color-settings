@@ -30,7 +30,7 @@ jobs:
               test "$GITHUB_REF_TYPE" = tag
               test "$GITHUB_REF_NAME" = "v$(node -p 'require("./package.json").version')"
               echo "MODULE_ID=$(node -p 'require("./package.json").name')" >> "$GITHUB_ENV"
-              node script/get-changelog.js --tag "$GITHUB_REF_NAME" > NOTES_FILE.md
+              npm exec --no -- cirrahn-foundry-utils changelog --tag "$GITHUB_REF_NAME" > NOTES_FILE.md
          - run: npm run build:prod
          - name: Zip
            run: |

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.0
+
+- Update for Foundry v14
+
 ## 0.2.0
 
 - Add v13 support

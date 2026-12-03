@@ -4,184 +4,111 @@ class Consts {
 
 class WeatherColorManager {
 	static _FLAGS = [
-		{name: "Fog Color", flag: "color-fog"},
-		{name: "Rain Color", flag: "color-rain"},
-		{name: "Snow Color", flag: "color-snow"},
+		{name: "Fog Color", flag: "color-fog", shader: "FogShader"},
+		{name: "Rain Color", flag: "color-rain", shader: "RainShader"},
+		{name: "Snow Color", flag: "color-snow", shader: "SnowShader"},
 	];
 
 	static _FLAG_PREFIX = `flags.${Consts.MODULE_ID}`;
 
 	/* -------------------------------------------- */
 
-	static _TEMP_VALUES = {};
-
-	static _resetScenePreview () {
-		return !!Object.keys(this._TEMP_VALUES)
-			.filter(k => this._TEMP_VALUES[k])
-			.map(k => delete this._TEMP_VALUES[k]).length;
-	}
-
-	/* -------------------------------------------- */
+	static _SCENE_CONFIG_PREVIEW_VALUES = {};
 
 	static bindHooks () {
-		Hooks.on("init", this._onHook_init.bind(this));
-		Hooks.on("renderSceneConfig", this._onHook_renderSceneConfig.bind(this));
-	}
+		Hooks.once("init", () => this._onHook_init());
 
-	/* -------------------------------------------- */
+		Hooks.on("renderSceneConfig", (app, html) => this._onHook_renderSceneConfig(app, html));
+
+		Hooks.on("closeSceneConfig", app => {
+			if (!this._SCENE_CONFIG_PREVIEW_VALUES[app.document.id]) return;
+
+			delete this._SCENE_CONFIG_PREVIEW_VALUES[app.document.id];
+			if (app.document.isView) this._doWeatherRefresh();
+		});
+
+		Hooks.on("updateScene", (scene, data) => {
+			if (!foundry.utils.hasProperty(data, this._FLAG_PREFIX)) return;
+
+			delete this._SCENE_CONFIG_PREVIEW_VALUES[scene.id];
+
+			if (scene.isView) this._doWeatherRefresh();
+		});
+	}
 
 	static _onHook_init () {
-		this._onHook_init_Scene();
-		this._onHook_init_SceneConfig();
-		this._onHook_init_fragmentShader();
-	}
-
-	static _onHook_init_Scene () {
 		libWrapper.register(
 			Consts.MODULE_ID,
-			`Scene.prototype._onUpdate`,
-			(fn, ...args) => {
-				const out = fn(...args);
-				const [data] = args;
-				if (Object.keys(foundry.utils.flattenObject(data)).some(k => k.startsWith(this._FLAG_PREFIX))) canvas.weather.draw();
-				return out;
-			},
+			`foundry.canvas.layers.WeatherEffects.prototype.initializeEffects`,
+			(fn, config) => fn(this._getWeatherConfig(config)),
 			"WRAPPER",
 		);
 	}
 
-	static _onHook_init_SceneConfig () {
-		const setTempVal = (k, v) => {
-			this._TEMP_VALUES[k.slice(this._FLAG_PREFIX.length + 1)] = v;
+	static _getColor (scene, flag) {
+		return this._SCENE_CONFIG_PREVIEW_VALUES[scene.id]?.[flag] ?? scene.getFlag(Consts.MODULE_ID, flag);
+	}
+
+	static _getWeatherConfig (config) {
+		if (!config || !canvas.scene) return config;
+
+		return {
+			...config,
+			effects: config.effects
+				.map(effect => {
+					const flag = this._FLAGS.find(({shader}) => effect.shaderClass === foundry.canvas.rendering.shaders[shader]);
+					if (!flag) return effect;
+
+					const value = this._getColor(canvas.scene, flag.flag);
+					if (!value) return effect;
+
+					const {r, g, b} = foundry.utils.Color.from(value);
+					const tint = effect.config?.tint ?? [1, 1, 1];
+					return {
+						...effect,
+						config: {
+							...effect.config,
+							tint: [tint[0] * r, tint[1] * g, tint[2] * b],
+						},
+					};
+				}),
 		};
-
-		libWrapper.register(
-			Consts.MODULE_ID,
-			`foundry.applications.sheets.SceneConfig.prototype._onChangeForm`,
-			(fn, ...args) => {
-				const [, evt] = args;
-				if (evt.target.name?.startsWith(this._FLAG_PREFIX)) setTempVal(evt.target.name, evt.target.value);
-				if (evt.target.dataset?.edit?.startsWith(this._FLAG_PREFIX)) setTempVal(evt.target.dataset.edit, evt.target.value);
-				return fn(...args);
-			},
-			"WRAPPER",
-		);
-
-		libWrapper.register(
-			Consts.MODULE_ID,
-			`foundry.applications.sheets.SceneConfig.prototype._previewScene`,
-			(fn, ...args) => {
-				const out = fn(...args);
-				const [changed] = args;
-				if (!changed) return out;
-				if (changed.startsWith(this._FLAG_PREFIX)) canvas.weather.draw();
-				return out;
-			},
-			"WRAPPER",
-		);
-
-		libWrapper.register(
-			Consts.MODULE_ID,
-			`foundry.applications.sheets.SceneConfig.prototype._processSubmitData`,
-			async (fn, ...args) => {
-				this._resetScenePreview();
-				return fn(...args);
-			},
-			"WRAPPER",
-		);
-
-		libWrapper.register(
-			Consts.MODULE_ID,
-			`foundry.applications.sheets.SceneConfig.prototype.close`,
-			async (fn, ...args) => {
-				if (this._resetScenePreview()) canvas.weather.draw();
-				return fn(...args);
-			},
-			"WRAPPER",
-		);
 	}
 
-	static _onHook_init_fragmentShader () {
-		libWrapper.register(
-			Consts.MODULE_ID,
-			`foundry.canvas.rendering.shaders.FogShader.fragmentShader`,
-			(fn, ...args) => {
-				const out = fn(...args);
-				const colorRaw = this._TEMP_VALUES["color-fog"] ?? canvas.scene.getFlag(Consts.MODULE_ID, "color-fog");
-				if (!colorRaw) return out;
-
-				const color = foundry.utils.Color.from(colorRaw);
-				return out
-					.replace(
-						"return vec3(0.9, 0.85, 1.0) * mist;",
-						`return vec3(${color.r}, ${color.g}, ${color.b}) * mist;`,
-					);
-			},
-			"WRAPPER",
-		);
-
-		// Can't use libWrapper as this is a static property, not a getter
-		const RainShader_fragmentShader = foundry.canvas.rendering.shaders.RainShader.fragmentShader;
-		Object.defineProperty(foundry.canvas.rendering.shaders.RainShader, "fragmentShader", {
-			get () {
-				const colorRaw = WeatherColorManager._TEMP_VALUES["color-rain"] ?? canvas.scene.getFlag(Consts.MODULE_ID, "color-rain");
-				if (!colorRaw) return RainShader_fragmentShader;
-
-				const color = foundry.utils.Color.from(colorRaw);
-				return RainShader_fragmentShader
-					.replace(
-						"vec4(vec3(computeRain(vUvs, time)) * tint, 1.0) * alpha * mask * opacity",
-						`vec4(vec3(computeRain(vUvs, time) * vec3(${color.r}, ${color.g}, ${color.b})) * tint, 1.0) * alpha * mask * opacity`,
-					);
-			},
-		});
-
-		// Can't use libWrapper as this is a static property, not a getter
-		const SnowShader_fragmentShader = foundry.canvas.rendering.shaders.SnowShader.fragmentShader;
-		Object.defineProperty(foundry.canvas.rendering.shaders.SnowShader, "fragmentShader", {
-			get () {
-				const colorRaw = WeatherColorManager._TEMP_VALUES["color-snow"] ?? canvas.scene.getFlag(Consts.MODULE_ID, "color-snow");
-				if (!colorRaw) return SnowShader_fragmentShader;
-
-				const color = foundry.utils.Color.from(colorRaw);
-				return SnowShader_fragmentShader
-					.replace(
-						"vec4(vec3(accumulation) * tint, 1.0) * mask * alpha",
-						`vec4(vec3(accumulation) * vec3(${color.r}, ${color.g}, ${color.b}) * tint, 1.0) * mask * alpha;`,
-					);
-			},
-		});
+	static _doWeatherRefresh () {
+		if (!canvas.ready) return;
+		canvas.weather.initializeEffects(CONFIG.weatherEffects[canvas.scene.weather]);
 	}
 
-	/* -------------------------------------------- */
+	static _onHook_renderSceneConfig (app, html) {
+		const weatherGroup = html.querySelector(`select[name="weather"]`)?.closest(".form-group");
+		if (!weatherGroup || html.querySelector(".weathercl__settings")) return;
 
-	static _onHook_renderSceneConfig (app, html, options) {
-		const $html = $(html);
-		const $wrpWeather = $html.find(`select[name="weather"]`).closest(".form-group");
+		const group = foundry.utils.parseHTML(`<div class="form-group weathercl__settings"><label>Weather Color</label><div class="flexcol"></div><p class="hint">Adjust the coloration of the active Weather Effect(s).</p></div>`);
+		const rows = group.querySelector(".flexcol");
 
-		const $getRowFlag = ({name, flag}) => {
-			const flagVal = canvas.scene.getFlag(Consts.MODULE_ID, flag);
+		this._FLAGS
+			.forEach(({name, flag}) => {
+				const row = foundry.utils.parseHTML(`<div class="form-fields weathercl__row-flag"><div class="weathercl__lbl-flag"></div></div>`);
+				row.firstElementChild.textContent = name;
 
-			const $picker = $(`<color-picker name="flags.${Consts.MODULE_ID}.${flag}" value="${flagVal || ""}"></color-picker>`);
+				const picker = foundry.applications.elements.HTMLColorPickerElement.create({
+					name: `${this._FLAG_PREFIX}.${flag}`,
+					value: this._getColor(app.document, flag) ?? "",
+				});
+				picker.addEventListener("change", () => {
+					(this._SCENE_CONFIG_PREVIEW_VALUES[app.document.id] ??= {})[flag] = picker.value;
+					if (app.document.isView) this._doWeatherRefresh();
+				});
 
-			return $(`<div class="form-fields weathercl__row-flag"></div>`)
-				.append(`<div class="weathercl__lbl-flag">${name}</div>`)
-				.append($picker);
-		};
+				row.append(picker);
 
-		$(`<div class="form-group"></div>`)
-			.append($(`<label>Weather Color</label>`))
-			.append(
-				$(`<div class="flexcol"></div>`)
-					.append(this._FLAGS.map($getRowFlag)),
-			)
-			.append($(`<p class="hint">Adjust the coloration of the active Weather Effect(s).</p>`))
-			.insertAfter($wrpWeather);
+				rows.append(row);
+			});
 
-		app.setPosition({
-			width: app.position.width,
-			height: "auto",
-		});
+		weatherGroup.after(group);
+
+		app.setPosition({height: "auto"});
 	}
 }
 
